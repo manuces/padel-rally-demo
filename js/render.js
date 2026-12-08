@@ -1,11 +1,20 @@
 // Canvas renderer: pinhole camera behind the near back wall, clean vector shapes only.
 import { W, L, NET_Y, SERVICE_LINE, SIDE_SEGMENTS, netHeight } from './court.js';
 
+// Flat broadcast palette: court blue, white lines, navy ink, one yellow accent.
 const COL = {
-  bg0: '#0b1220', bg1: '#16233a', surround: '#1a2a3c', court: '#2c6db5', courtDark: '#2862a4',
-  line: 'rgba(255,255,255,0.92)', post: '#0f1722', glass: 'rgba(170,215,255,0.10)', glassEdge: 'rgba(225,242,255,0.65)',
-  mesh: 'rgba(12,20,30,0.30)', meshLine: 'rgba(190,205,220,0.30)', net: 'rgba(15,22,30,0.55)',
-  ball: '#e4f24a', ballEdge: '#7f8f12', p0: '#ff5a6e', p1: '#2bc4a4', skin: '#f0c7a0', shorts: '#1d2533',
+  bg: '#0e1a2b', surround: '#14263d', court: '#2b6cb0', line: '#ffffff', ink: '#0d1b2a', accent: '#ffd400',
+  post: '#0d1b2a', glass: 'rgba(200,225,255,0.10)', glassEdge: 'rgba(255,255,255,0.6)',
+  mesh: 'rgba(13,27,42,0.35)', meshLine: 'rgba(255,255,255,0.22)', net: 'rgba(13,27,42,0.6)',
+  ball: '#e8f53a', ballEdge: '#0d1b2a', p0: '#e63946', p1: '#f4f4f4', skin: '#f0c7a0', shorts: '#0d1b2a',
+};
+const FONT = (px) => `italic 800 ${px}px "Arial Narrow", "Roboto Condensed", "Helvetica Neue", Arial, sans-serif`;
+const HINTS = {
+  bounce: (k) => `${k.tap} TO BOUNCE THE BALL`,
+  serve: (k) => `${k.tap} NOW TO SERVE`,
+  hit: (k) => `${k.tap} WHEN THE BAR HITS THE MARK`,
+  lob: (k) => `${k.hold}, RELEASE TO LOB`,
+  smash: (k) => `HIGH BALL: ${k.tap} TO SMASH`,
 };
 
 export class Renderer {
@@ -14,6 +23,7 @@ export class Renderer {
     this.g = canvas.getContext('2d');
     this.trail = [];
     this.bottomPad = 16;
+    this.keys = { tap: 'TAP', hold: 'HOLD HIT' };
   }
 
   resize(w, h, bottomPad = 16) {
@@ -157,12 +167,6 @@ export class Renderer {
     this.path([[0, 0, 0], [W, 0, 0], [W, L, 0], [0, L, 0]]);
     g.fillStyle = COL.court;
     g.fill();
-    // faint turf bands
-    g.fillStyle = COL.courtDark;
-    for (let y = 0; y < L; y += 4) {
-      this.path([[0, y, 0], [W, y, 0], [W, y + 2, 0], [0, y + 2, 0]]);
-      g.fill();
-    }
     const [, , s] = this.P(5, 10, 0);
     const lw = Math.max(1.2, 0.05 * s);
     for (const y of [NET_Y - SERVICE_LINE, NET_Y + SERVICE_LINE]) this.line([0, y, 0], [W, y, 0], COL.line, lw);
@@ -245,7 +249,7 @@ export class Renderer {
     g.fillStyle = color;
     [x0, y0] = at(-0.23, 1.5);
     g.beginPath(); g.roundRect(x0, y0, 0.46 * s, 0.55 * s, 0.1 * s); g.fill();
-    g.strokeStyle = 'rgba(0,0,0,0.35)'; g.lineWidth = lw * 0.6; g.stroke();
+    g.strokeStyle = COL.ink; g.lineWidth = lw * 0.6; g.stroke();
     // head
     const [hx, hy] = at(0, 1.68);
     g.fillStyle = COL.skin;
@@ -273,12 +277,13 @@ export class Renderer {
     g.rotate(rot);
     g.fillStyle = '#151a22';
     g.beginPath(); g.ellipse(0, 0, 0.2 * s, 0.15 * s, 0, 0, Math.PI * 2); g.fill();
-    g.fillStyle = color;
+    g.fillStyle = p.hot ? COL.accent : color;
     g.beginPath(); g.ellipse(0, 0, 0.16 * s, 0.11 * s, 0, 0, Math.PI * 2); g.fill();
     g.restore();
   }
 
   armAngle(p) {
+    if (p.charging) return p.charging === 'ready' ? 2.7 : 2.2; // lob wind-up
     const t = p.swingT;
     const rest = 0.75;
     if (t > 0.55) return rest;
@@ -294,12 +299,19 @@ export class Renderer {
     const g = this.g;
     if (!b.visible) { this.trail.length = 0; return; }
     const [sx, sy, s] = this.P(b.x, b.y, b.z);
+    const [gx, gy] = this.P(b.x, b.y, 0);
+    // height guide: thin line from the shadow up to the ball
+    if (b.z > 0.15) {
+      g.strokeStyle = 'rgba(255,255,255,0.35)';
+      g.lineWidth = 1;
+      g.beginPath(); g.moveTo(gx, gy); g.lineTo(sx, sy); g.stroke();
+    }
     this.trail.push([sx, sy]);
-    if (this.trail.length > 7) this.trail.shift();
-    const r = Math.max(3, 0.065 * s);
+    if (this.trail.length > 6) this.trail.shift();
+    const r = Math.max(4.5, 0.09 * s); // exaggerated so it stays readable at the far end
     if (this.trail.length > 2 && b.active) {
-      g.strokeStyle = 'rgba(228,242,74,0.25)';
-      g.lineWidth = r * 1.1;
+      g.strokeStyle = 'rgba(232,245,58,0.3)';
+      g.lineWidth = r;
       g.lineCap = 'round';
       g.beginPath();
       this.trail.forEach(([x, y], i) => (i ? g.lineTo(x, y) : g.moveTo(x, y)));
@@ -307,48 +319,116 @@ export class Renderer {
     }
     g.fillStyle = COL.ball;
     g.strokeStyle = COL.ballEdge;
-    g.lineWidth = 1;
+    g.lineWidth = 1.5;
     g.beginPath(); g.arc(sx, sy, r, 0, Math.PI * 2); g.fill(); g.stroke();
   }
 
-  // Ring around the ball that closes at the ideal contact moment.
-  timingRing(game) {
-    const cue = game.timingCue();
-    if (cue == null || cue > 0.7 || cue < -0.08 || !game.ball.visible) return;
+  floorRing(x, y, rad, color, width) {
     const g = this.g;
-    const b = game.ball;
-    const [sx, sy, s] = this.P(b.x, b.y, b.z);
-    const r0 = Math.max(3, 0.065 * s);
-    const k = Math.max(0, cue);
-    const perfect = Math.abs(cue) < 0.045;
-    g.strokeStyle = perfect ? '#7dffb0' : `rgba(255,255,255,${0.35 + 0.5 * (1 - k / 0.7)})`;
-    g.lineWidth = perfect ? 3 : 2;
-    g.beginPath(); g.arc(sx, sy, r0 + 4 + k * 70, 0, Math.PI * 2); g.stroke();
+    g.strokeStyle = color;
+    g.lineWidth = width;
+    g.beginPath();
+    for (let i = 0; i <= 24; i++) {
+      const a = (i / 24) * Math.PI * 2;
+      const [px, py] = this.P(x + Math.cos(a) * rad, y + Math.sin(a) * rad, 0);
+      if (i) g.lineTo(px, py); else g.moveTo(px, py);
+    }
+    g.stroke();
   }
 
+  // Where the opponent's shot will bounce on your side.
+  landingMarker(game) {
+    const m = game.landing;
+    if (!m) return;
+    const pulse = 0.5 + 0.5 * Math.sin((game.t - m.t0) * 14);
+    this.floorRing(m.x, m.y, 0.38, COL.accent, 2.5);
+    this.floorRing(m.x, m.y, 0.12 + 0.1 * pulse, COL.accent, 2);
+  }
+
+  // Hit-window cue tied to the player: a bar over the head fills to the sweet-spot mark.
+  timingBar(game) {
+    const p = game.players[0];
+    const cue = game.timingCue();
+    p.hot = false;
+    if (cue == null || cue > 0.9 || cue < -0.12 || game.lobCharge) return;
+    const g = this.g;
+    const [hx, hy] = this.P(p.x, p.y, 2.15);
+    const w = 64, h = 8, x = Math.round(hx - w / 2), y = Math.round(hy - h);
+    const MARK = 0.8;
+    const f = Math.max(0, Math.min(1, MARK * (1 - cue / 0.9)));
+    const inWindow = Math.abs(cue) < 0.09;
+    p.hot = inWindow;
+    if (inWindow) this.floorRing(p.x + p.hand * 0.3, p.y, 0.75, COL.accent, 3);
+    g.fillStyle = COL.ink;
+    g.fillRect(x - 2, y - 2, w + 4, h + 4);
+    g.fillStyle = inWindow ? COL.accent : '#ffffff';
+    g.fillRect(x, y, w * f, h);
+    const band = (MARK * 0.045) / 0.9;
+    g.fillStyle = 'rgba(255,212,0,0.45)';
+    g.fillRect(x + w * (MARK - band), y, w * band * 2, h);
+    g.fillStyle = COL.accent;
+    g.fillRect(x + w * MARK - 1.5, y - 5, 3, h + 10);
+  }
+
+  // Small broadcast-style tag: ink box with an accent edge.
+  tag(text, x, y, { px = 13, bg = COL.ink, fg = '#ffffff', edge = COL.accent, align = 'left' } = {}) {
+    const g = this.g;
+    g.font = FONT(px);
+    const tw = g.measureText(text).width;
+    const padX = 7, bh = px + 9;
+    const bw = tw + padX * 2 + (edge ? 2 : 0);
+    const bx = align === 'center' ? x - bw / 2 : align === 'right' ? x - bw : x;
+    g.fillStyle = bg;
+    g.fillRect(bx, y - bh / 2, bw, bh);
+    if (edge) { g.fillStyle = edge; g.fillRect(bx, y - bh / 2, 4, bh); }
+    g.fillStyle = fg;
+    g.textAlign = 'left';
+    g.textBaseline = 'middle';
+    g.fillText(text, bx + padX + (edge ? 2 : 0), y + 1);
+  }
+
+  hint(game) {
+    const k = game.hintKey;
+    const p = game.players[0];
+    if (k && HINTS[k]) {
+      // centred above the player (over the timing bar), kept on screen
+      const [px, py] = this.P(p.x, p.y, 2.15);
+      const alpha = Math.sin(game.t * 7) > -0.6 ? 1 : 0.6;
+      this.g.globalAlpha = alpha;
+      this.g.font = FONT(14);
+      const tw = this.g.measureText(HINTS[k](this.keys)).width + 22;
+      const x = Math.max(6, Math.min(px - tw / 2, this.w - tw - 6));
+      this.tag(HINTS[k](this.keys), x, py - 30, { px: 14 });
+      this.g.globalAlpha = 1;
+    }
+    if (p.charging) {
+      const [hx, hy] = this.P(p.x, p.y, 2.2);
+      const ready = p.charging === 'ready';
+      this.tag(ready ? 'LOB: RELEASE' : 'LOB...', hx, hy - 6, { px: 12, align: 'center', bg: ready ? COL.accent : COL.ink, fg: ready ? COL.ink : '#ffffff', edge: null });
+    }
+  }
+
+  // Swing feedback next to the player: PERFECT / EARLY / LATE.
   popups(game) {
     const g = this.g;
-    g.textAlign = 'center';
     for (const q of game.popups) {
       const age = game.t - q.t0;
-      const [sx, sy] = this.P(q.x, q.y, q.z + age * 0.6);
-      g.globalAlpha = Math.max(0, 1 - age / 1.1);
-      g.font = '700 15px system-ui, sans-serif';
-      g.lineWidth = 3;
-      g.strokeStyle = 'rgba(0,0,0,0.6)';
-      g.strokeText(q.text, sx, sy);
-      g.fillStyle = q.good ? '#7dffb0' : '#ffd166';
-      g.fillText(q.text, sx, sy);
+      const [px, py, s] = this.P(q.x, q.y, 1.7 + age * 0.4);
+      g.globalAlpha = Math.max(0, Math.min(1, (1.0 - age) / 0.3));
+      const perfect = q.text.startsWith('PERFECT');
+      const miss = q.text.startsWith('TOO');
+      this.tag(q.text, px - 0.35 * s - 8, py, {
+        px: 15, align: 'right', edge: null,
+        bg: perfect ? COL.accent : miss ? COL.ink : '#ffffff',
+        fg: perfect || !miss ? COL.ink : '#ffffff',
+      });
     }
     g.globalAlpha = 1;
   }
 
   draw(game) {
     const g = this.g;
-    const grd = g.createLinearGradient(0, 0, 0, this.h);
-    grd.addColorStop(0, COL.bg0);
-    grd.addColorStop(1, COL.bg1);
-    g.fillStyle = grd;
+    g.fillStyle = COL.bg;
     g.fillRect(0, 0, this.w, this.h);
 
     this.floor();
@@ -359,19 +439,22 @@ export class Renderer {
     const [p0, p1] = game.players;
     this.shadow(p1.x, p1.y, 0.35, 0.3);
     this.shadow(p0.x, p0.y, 0.35, 0.3);
-    if (b.visible) this.shadow(b.x, b.y, 0.07, Math.max(0.12, 0.45 - b.z * 0.06));
+    this.landingMarker(game);
+    if (b.visible) this.shadow(b.x, b.y, 0.1, Math.max(0.2, 0.5 - b.z * 0.05));
 
     // depth-sorted entities around the net
     const items = [
       { y: p1.y, f: () => this.player(p1, COL.p1) },
       { y: p0.y, f: () => this.player(p0, COL.p0) },
-      { y: b.y - 0.01, f: () => { this.ball(b); this.timingRing(game); } },
+      { y: b.y - 0.01, f: () => this.ball(b) },
       { y: NET_Y, f: () => this.net() },
     ].sort((a, c) => c.y - a.y);
     for (const it of items) it.f();
 
     this.nearWall();
+    this.timingBar(game);
     this.popups(game);
+    this.hint(game);
   }
 }
 

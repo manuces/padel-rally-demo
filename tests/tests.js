@@ -4,7 +4,8 @@ import { Referee } from '../js/rules.js';
 import { Score } from '../js/scoring.js';
 import { serviceBox, sideWallMat, backWallMat } from '../js/court.js';
 import { makeBall, stepBall, simulate } from '../js/physics.js';
-import { solveShot } from '../js/shots.js';
+import { solveShot, grade } from '../js/shots.js';
+import { Game, DT } from '../js/game.js';
 
 const results = [];
 function test(name, fn) {
@@ -276,6 +277,69 @@ test('Shot solver lands within 15 cm of the target', () => {
   let land = null;
   simulate(b, 4, 1 / 240, () => land == null, (t, d) => { if (t === 'floor' && !land) land = d; });
   ok(land && Math.hypot(land.x - target.x, land.y - target.y) < 0.15, JSON.stringify(land));
+});
+
+// ---------- input scheme and feedback ----------
+function rallyGame() {
+  const g = new Game({ rng: () => 0.5 });
+  g.start('game');
+  g.state = 'rally'; // no ball coming: isolates the input state machine
+  g.ref.phase = 'rally';
+  g.ref.lastHitter = 0;
+  return g;
+}
+const run = (g, sec) => { for (let i = 0; i < Math.round(sec / DT); i++) g.step(DT); };
+
+test('Tap = drive swing, timed at the press', () => {
+  const g = rallyGame();
+  g.hitDown();
+  const p = g.players[0];
+  eq(p.swingKind, 'drive');
+  ok(Math.abs(p.press.t - g.t) < 1e-9, 'press time recorded immediately');
+  run(g, 0.05);
+  g.hitUp();
+  run(g, 0.3);
+  eq(g.lobCharge, false);
+  eq(p.swingKind, 'drive');
+});
+
+test('Hold past 250 ms and release = lob', () => {
+  const g = rallyGame();
+  g.hitDown();
+  run(g, 0.32);
+  eq(g.players[0].charging, 'ready');
+  g.hitUp();
+  eq(g.players[0].swingKind, 'lob');
+  eq(g.lobCharge, false);
+});
+
+test('Releasing a short hold does not lob', () => {
+  const g = rallyGame();
+  g.hitDown();
+  run(g, 0.18);
+  g.hitUp();
+  ok(g.players[0].swingKind !== 'lob', 'should not lob');
+});
+
+test('Swing feedback is PERFECT, EARLY or LATE', () => {
+  eq([grade(0.01), grade(-0.08), grade(0.08), grade(-0.3)], ['PERFECT', 'EARLY', 'LATE', 'EARLY']);
+});
+
+test('Contextual hints show once, then never again', () => {
+  let saved = {};
+  const g = new Game({ saveHints: (s) => { saved = { ...s }; } });
+  g.start('game');
+  g.step(DT);
+  eq(g.hintKey, 'bounce');
+  g.hitDown();
+  g.hitUp();
+  g.step(DT);
+  ok(g.hintKey !== 'bounce', 'bounce hint retired after bouncing');
+  ok(saved.bounce === 1, 'persisted');
+  const g2 = new Game({ loadHints: () => saved });
+  g2.start('game');
+  g2.step(DT);
+  eq(g2.hintKey, null);
 });
 
 // ---------- report ----------

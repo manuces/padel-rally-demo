@@ -62,19 +62,28 @@ if ((args.url || '').startsWith('tests.html')) {
 } else {
   // Start a game and play blind taps for a while (tests input path and the full loop).
   if (!args.attract) {
-    await evalJs(`document.querySelector('[data-mode="${args.mode || 'game'}"]').click(); document.getElementById('btnPlay').click(); true`);
+    await evalJs(`window.__start('${args.mode || 'game'}', '${args.diff || 'normal'}'); true`);
   }
   if (!args.attract && !args.idle) {
     // auto-player: taps at the timing cue so the run (and capture) shows real rallies
     await evalJs(`(() => { let done = -1; const tick = window.__tick = () => { const g = window.__game;
-      if (g.state === 'serve' && g.ref.server === 0) { if (g.serveStage === 'hold' || (g.ref.dropBounced && g.t >= g.serveTc)) g.press(0, {}); }
-      const c = g.timingCue(); if (c != null && c < 0.012 && done !== g.shotCount) { done = g.shotCount; g.press(0, { lob: Math.random() < 0.12 }); } }; setInterval(() => { if (!window.__manual) tick(); }, 4); return 1; })()`);
+      if (g.holding && g.t - g.holdStart > (g.wantLob ? 0.3 : 0.06)) { g.hitUp(); }
+      if (g.state !== 'serve') g.sw = null; else if (g.sw == null) g.sw = g.t;
+      if (g.state === 'serve' && g.ref.server === 0 && !g.holding && g.t - g.sw > 0.9 && (g.serveStage === 'hold' || g.t - g.sw > 1.6)) { if (g.serveStage === 'hold' || (g.ref.dropBounced && g.t >= g.serveTc)) g.hitDown(); }
+      const c = g.timingCue(); if (c != null && c < 0.012 && done !== g.shotCount) { done = g.shotCount; g.wantLob = false; if (Math.random() < 0.1) g.lob(); else g.hitDown(); } }; setInterval(() => { if (!window.__manual) tick(); }, 4); return 1; })()`);
   }
+  if (args.eval) await evalJs(args.eval); // e.g. set up a scoreboard state for a capture
   const frames = args.frames;
   if (frames) fs.mkdirSync(frames, { recursive: true });
   const n = Number(args.n || 60);
   if (args.fps) await evalJs('window.__manual = true');
   for (let i = 0; i < n; i++) {
+    if (args.captionShot && !report.captioned && await evalJs('!!(__game.caption && __game.t)')) {
+      await sleep(300);
+      const shot = await send('Page.captureScreenshot', { format: 'png' });
+      fs.writeFileSync(args.captionShot, Buffer.from(shot.data, 'base64'));
+      report.captioned = await evalJs('__game.message');
+    }
     if (frames && i % Number(args.every || 1) === 0) {
       const shot = await send('Page.captureScreenshot', { format: 'png' });
       fs.writeFileSync(path.join(frames, `f${String(i).padStart(4, '0')}.png`), Buffer.from(shot.data, 'base64'));

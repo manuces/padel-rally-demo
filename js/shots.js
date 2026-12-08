@@ -48,12 +48,10 @@ export function netClearance(from, v) {
   return p.crossed ? p.z - netHeight(clamp(p.x, 0, 10)) : -1;
 }
 
+// Feedback shown to the player: PERFECT inside the sweet spot, otherwise EARLY or LATE.
 export function grade(e) {
-  const a = Math.abs(e);
-  if (a < 0.045) return 'PERFECT';
-  if (a < 0.1) return 'GOOD';
-  if (a < 0.18) return e < 0 ? 'EARLY' : 'LATE';
-  return e < 0 ? 'TOO EARLY' : 'TOO LATE';
+  if (Math.abs(e) < 0.045) return 'PERFECT';
+  return e < 0 ? 'EARLY' : 'LATE';
 }
 
 /*

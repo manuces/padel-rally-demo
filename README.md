@@ -5,24 +5,33 @@ No frameworks, no build step, no external assets: every shape is drawn in code a
 
 **Play:** https://manuces.github.io/padel-rally-demo/ · **Rule tests:** https://manuces.github.io/padel-rally-demo/tests.html
 
-![Gameplay](docs/gameplay.gif)
+![Gameplay](media/gameplay.gif)
+
+| Start | Mobile | Ruling |
+| --- | --- | --- |
+| ![Start screen](media/start-desktop.png) | ![Mobile](media/golden-point-mobile.png) | ![Lower third](media/lower-third.png) |
 
 ## Controls
 
+Two buttons are always on screen: **HIT** and **LOB**.
+
 | Action | Desktop | Mobile |
 | --- | --- | --- |
-| Swing | Click, Space, Enter or J | Tap the court or **SWING** |
-| Lob | Right-click, Shift, K or L | **LOB** button |
+| Drive | Tap Space (or click HIT / the court) | Tap HIT or the court |
+| Lob | Hold Space, release after ~0.25 s, or Shift, or LOB, or right-click | Hold HIT and release, or tap LOB |
 | Serve | First press bounces the ball, second press hits it | same |
-| Pause / mute | P or Esc / M | on-screen buttons |
+| Pause / mute | P or Esc / M | on-screen |
 
-Your player runs to the predicted contact point on its own; you only time the swing.
-A ring closes around the ball at the ideal moment:
+Your player runs to the ball on its own; you only time the swing. A drive is timed at the moment you press, so a tap adds no latency.
+Holding past the swing window turns it into a lob wind-up, timed at the release.
 
-- **Early** sends the ball cross-court, **late** sends it down the line.
-- **Perfect** timing aims away from the opponent with more pace and depth.
-- Bad timing adds spread and can put the ball into the net or long.
-- A high ball coming down in front of you becomes a **smash**; a lob flies over a player at the net.
+Reading the ball:
+
+- The ball always casts a ground shadow, joined to the ball by a thin height line.
+- After each CPU shot a yellow marker shows where it will bounce on your side.
+- A timing bar above your player fills toward a sweet-spot mark; when the ball is in reach the racket and a ring under the player light up. Press when the bar hits the mark.
+- Every swing gets feedback next to the player: **PERFECT**, **EARLY** (goes cross-court) or **LATE** (goes down the line), or **TOO EARLY / TOO LATE** on a miss.
+- The first time each action is possible (bounce, serve, hit, smash, lob) a one-line hint appears above the player; once you have done it, it never shows again (stored in `localStorage`).
 
 ## Rules implemented
 
@@ -48,18 +57,19 @@ The CPU uses the same physics prediction and the same swing timing model as the 
 ```
 index.html        page, HUD and menus (DOM)
 style.css
-js/main.js        wiring: loop (fixed 240 Hz physics step), resize/orientation, pause on tab hidden, HUD
+js/main.js        wiring: loop (fixed 240 Hz physics step), resize/orientation, pause on tab hidden, scoreboard and lower third
 js/court.js       dimensions, wall materials, service boxes
 js/physics.js     ball integration: gravity, drag, floor, glass, mesh, net; emits events
 js/rules.js       Referee: pure state machine from physics events to faults/points/lets
 js/scoring.js     15-30-40 with golden point, tie-break, serve rotation
 js/shots.js       timing -> shot quality/direction, launch velocity solver with net clearance
 js/ai.js          interception prediction (shared with the player auto-move) and the CPU
-js/game.js        serve flow, rally loop, swings, rulings (no DOM)
-js/render.js      canvas renderer, perspective camera that adapts to portrait/landscape
+js/game.js        serve flow, rally loop, tap/hold swing input, landing prediction, one-time hints, rulings (no DOM)
+js/render.js      canvas renderer (flat broadcast palette), timing bar, landing marker, perspective camera for portrait/landscape
 js/audio.js       WebAudio synthesized hit, floor, glass, mesh, net, point and fault sounds
-js/input.js       keyboard, mouse and touch
-tests.html        in-browser rule assertions (tests/tests.js, also runs in Node)
+js/input.js       keyboard, mouse and touch (HIT tap/hold, LOB)
+tests.html        in-browser assertions: rules, scoring, physics, input scheme, hints (tests/tests.js, also runs in Node)
+media/            README GIF and screenshots (captured with tools/smoke.mjs in headless Chrome)
 tools/            dev scripts: headless CPU-vs-CPU soak test, balance sim, headless Chrome smoke test/capture
 ```
 
