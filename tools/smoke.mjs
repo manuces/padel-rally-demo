@@ -52,7 +52,7 @@ await send('Log.enable');
 await send('Page.enable');
 await send('Emulation.setDeviceMetricsOverride', { width: W, height: H, deviceScaleFactor: 1, mobile: !!args.mobile });
 if (args.mobile) await send('Emulation.setTouchEmulationEnabled', { enabled: true });
-const url = `http://127.0.0.1:${port}/${args.url || ''}`;
+const url = `${args.base || `http://127.0.0.1:${port}/`}${args.url || ''}`;
 await send('Page.navigate', { url });
 await sleep(1500);
 
